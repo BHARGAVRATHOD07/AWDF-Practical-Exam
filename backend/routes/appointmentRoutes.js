@@ -4,6 +4,7 @@ const Doctor = require('../models/Doctor');
 const authGuard = require('../middleware/authGuard');
 const authorize = require('../middleware/authorize');
 const validateAppointment = require('../middleware/validateAppointment');
+const appointmentEvents = require('../events/appointmentEvents');
 
 const router = express.Router();
 
@@ -65,6 +66,14 @@ router.post('/', authGuard, authorize('patient'), validateAppointment, async (re
     });
 
     await appointment.populate('doctorId', 'name specialization');
+
+    // Emit asynchronously without blocking the HTTP 201 response
+    appointmentEvents.emit('appointment-booked', {
+      appointmentNo: appointment.appointmentNo,
+      doctorName: doctor.name,
+      date: normalizedDate,
+      timeSlot,
+    });
 
     res.status(201).json({
       success: true,
