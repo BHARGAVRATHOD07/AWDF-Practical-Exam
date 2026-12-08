@@ -1,71 +1,71 @@
-# MediSlot — Clinic Appointment Booking System (Set B)
+# MediSlot — Clinic Appointment Booking System
 
-## Project Overview
-MediSlot is a clinic appointment booking backend built with **Node.js**, **Express.js**, **MongoDB**, and **Mongoose**. It provides JWT-based authentication, role-based access control (`patient`, `doctor`, `admin`), doctor availability management, and appointment booking with server-side fee calculation, slot conflict prevention, and status transitions.
+Full-stack clinic appointment booking platform built with **React (Vite)**, **Express.js**, **MongoDB + Mongoose**, **JWT**, **node-cache**, and **Node.js EventEmitter**.
 
-## Backend Folder Structure
-```text
-backend/
-  middleware/
-    authGuard.js
-    authorize.js
-    errorHandler.js
-    requestLogger.js
-    validateAppointment.js
-  models/
-    Appointment.js
-    Doctor.js
-    User.js
-  routes/
-    appointmentRoutes.js
-    authRoutes.js
-    doctorRoutes.js
-  .env.example
-  package.json
-  seed.js
-  server.js
-```
+---
 
-## Installation & Startup
+## Run Instructions
+
+### 1. MongoDB Setup & Seeding
+Ensure MongoDB is running locally (default `mongodb://127.0.0.1:27017/medislot`) or provide a MongoDB Atlas URI in `backend/.env`.
+
 ```bash
 cd backend
+cp .env.example .env
 npm install
-```
-
-Start the server:
-```bash
-npm start
-# or
-node server.js
-```
-
-## MongoDB Configuration & Seed Instructions
-1. Ensure MongoDB is running locally (or provide a MongoDB Atlas connection string).
-2. Create `backend/.env` based on `backend/.env.example`.
-3. Run the seed script to insert sample doctors (including an unavailable doctor) and a default doctor user:
-```bash
-cd backend
 npm run seed
 ```
 
-## Example Environment Variables (`backend/.env.example`)
-```env
-PORT=5000
-MONGO_URI=mongodb://127.0.0.1:27017/medislot
-JWT_SECRET=your_super_secret_jwt_key_here
+Seeded doctor login for testing:
+- **Email:** `doctor@medislot.com`
+- **Password:** `Doctor@123`
+
+### 2. Backend
+```bash
+cd backend
+npm start   # runs node server.js on http://localhost:5000
 ```
 
-## API Endpoints (`/api/v1`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| POST | `/api/v1/auth/register` | Public | Register a new patient account |
-| POST | `/api/v1/auth/login` | Public | Authenticate user and return JWT |
-| GET | `/api/v1/doctors` | Public | List all doctors with fees and availability |
-| PATCH | `/api/v1/doctors/:id` | Doctor | Toggle a doctor's `isAvailable` status |
-| POST | `/api/v1/appointments` | Patient | Book a new appointment (server calculates fee) |
-| GET | `/api/v1/appointments/my` | Patient | Get logged-in patient's appointments (newest first) |
-| PATCH | `/api/v1/appointments/:id/cancel` | Owner only | Cancel a `booked` appointment |
-| PATCH | `/api/v1/appointments/:id/status` | Doctor | Advance appointment status (`booked` → `checked-in` → `in-consultation` → `completed`) |
+### 3. Frontend
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev   # runs Vite dev server on http://localhost:5173
+```
 
-## Richardson Maturity Model
-This API is at **Level 2** of the Richardson Maturity Model. It uses distinct resource-oriented URIs (`/doctors`, `/appointments`) and appropriate HTTP verbs (`GET`, `POST`, `PATCH`) with standard HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`), without implementing HATEOAS hypermedia links (Level 3).
+---
+
+## Task 2: Lazy Loading Bundle Size Comparison
+
+Measured with `npm run build` (`vite build`):
+
+| Build Variant | Main JS Bundle (`index-*.js`) | Lazy Chunk (`DoctorPanel-*.js`) |
+| --- | --- | --- |
+| Before `React.lazy` | `271.32 kB` (gzip: `85.52 kB`) | None |
+| After `React.lazy` + `Suspense` | `272.65 kB` (gzip: `86.13 kB`) | `0.68 kB` (gzip: `0.39 kB`) |
+
+---
+
+## Task 3: Richardson Maturity Model
+
+**Level Reached:** **Level 2 (HTTP Verbs & Status Codes)**
+
+The MediSlot API models domain entities as resource URIs (`/api/v1/doctors`, `/api/v1/appointments/:id/cancel`) and uses appropriate HTTP methods (`GET`, `POST`, `PATCH`) with semantic status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not implement HATEOAS hypermedia links in responses, so it does not reach Level 3.
+
+---
+
+## Task 5: Caching & Scaling Analysis
+
+### Cache Response-Time Evidence (`GET /api/v1/doctors`)
+Record 3 `X-Cache: MISS` and 3 `X-Cache: HIT` response times in Postman:
+
+| Request | MISS Time (ms) | HIT Time (ms) |
+| --- | --- | --- |
+| 1 | _Record in Postman_ | _Record in Postman_ |
+| 2 | _Record in Postman_ | _Record in Postman_ |
+| 3 | _Record in Postman_ | _Record in Postman_ |
+| **Average** | **— ms** | **— ms** |
+
+### Scaling Analysis (3 Backend Instances Behind a Load Balancer)
+When running 3 stateless Express instances behind a load balancer, in-memory `node-cache` is isolated per process, causing cache inconsistency and stale reads after `PATCH /doctors/:id` invalidates only one instance's cache—replace it with a shared **Redis** cache. Similarly, an in-process `EventEmitter` only runs reminders inside the instance that handled the request and loses jobs on process crash—replace it with a durable external queue/broker (e.g., **BullMQ / Redis** or **RabbitMQ**). Finally, the `findOne` + `create` slot-clash check has a race condition when two instances book the same slot simultaneously—enforce uniqueness at the database layer using a **MongoDB partial unique index** on `{ doctorId: 1, date: 1, timeSlot: 1 }` for `status: { $ne: 'cancelled' }` so all instances remain truly stateless.
